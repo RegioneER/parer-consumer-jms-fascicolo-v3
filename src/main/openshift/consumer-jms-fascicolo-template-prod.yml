@@ -33,19 +33,12 @@ objects:
       SA-BKT-SACERPING-RWD_GCP_ACCESSKEYID: ${OS_ACCESSID_GCP}
       SA-BKT-SACERPING-RWD_GCP_SECRETKEY: ${OS_SECRET_GCP}
       SA-BKT-RWD_MINIO_SECRETKEY: ${OS_SECRET_MINIO}
-      SA-BKT-RWD_MINIO_ACCESSKEYID: ${OS_SACCESSID_MINIO}
+      SA-BKT-RWD_MINIO_ACCESSKEYID: ${OS_ACCESSID_MINIO}
       PARER_JMS_BRIDGE_TARGET-CONNECTION_USERNAME: ${ARTEMIS_USER}
       PARER_JMS_BRIDGE_TARGET-CONNECTION_PASSWORD: ${ARTEMIS_PASSWORD}
       PARER_JMS_SOURCE_NODE_USER: ${NODE_USER}
       PARER_JMS_SOURCE_NODE_PASSWORD: ${NODE_PASSWORD}
     type: Opaque
-  - apiVersion: v1
-    kind: Secret
-    data:
-      .dockerconfigjson: eyJhdXRocyI6eyJyZWdpc3RyeS5lbnRlLnJlZ2lvbmUuZW1yLml0L3BhcmVyLyI6eyJ1c2VybmFtZSI6Im9rZF9kZXBsb3kiLCJwYXNzd29yZCI6IlhUWkJ5V1lBQnZ4UVVMOFdreHFxIiwiZW1haWwiOiJnaXRsYWJAZGVwbG95LmxvY2FsIn19fQ==
-    metadata:
-      name: gitlab-registry-token
-    type: kubernetes.io/dockerconfigjson
   - apiVersion: v1
     kind: ConfigMap
     data:
@@ -59,6 +52,7 @@ objects:
             security:
               users:
                 embedded:
+                  algorithm: "digest-md5"
                   plain-text: false
                   users:
                     admin: "db0df53c9894a31b7defe5489028f236"
@@ -138,6 +132,18 @@ objects:
         app: consumer-jms-fascicolo-v3
       name: consumer-jms-fascicolo-v3-config
   - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: consumer-jms-fascicolo-v3-txstore
+      labels:
+        app: consumer-jms-fascicolo-v3
+    spec:
+      accessModes: [ReadWriteOnce]
+      storageClassName: ${TX_STORAGE_CLASS}
+      resources:
+        requests:
+          storage: 1Gi    
+  - apiVersion: v1
     kind: Service
     metadata:
       labels:
@@ -154,7 +160,7 @@ objects:
         app: consumer-jms-fascicolo-v3
       sessionAffinity: None
       type: ClusterIP
-  - apiVersion: v1
+  - apiVersion: route.openshift.io/v1
     kind: Route
     metadata:
       annotations:
@@ -180,9 +186,12 @@ objects:
     metadata:
       labels:
         app: consumer-jms-fascicolo-v3
+        app.kubernetes.io/part-of: jms-broker-bridge
         gl_log_application: consumer-jms-fascicolo-v3
         gl_tags: ${AMBIENTE}
         group: it.eng.parer
+      annotations:
+        backup.velero.io/backup-volumes-excludes: nfs-vol        
       name: consumer-jms-fascicolo-v3
     spec:
       replicas: 1
@@ -190,22 +199,11 @@ objects:
         matchLabels:
           app: consumer-jms-fascicolo-v3
       strategy:
-        rollingParams:
-          intervalSeconds: 1
-          maxSurge: 25%
-        resources:
-          limits:
-            cpu: 20m
-            memory: 50Mi
-          requests:
-            cpu: 10m
-            memory: 40Mi
-          maxUnavailable: 25%
-          timeoutSeconds: 3600
-          updatePeriodSeconds: 1
-        type: RollingUpdate
+        type: Recreate
       template:
         metadata:
+          annotations:
+            backup.velero.io/backup-volumes-excludes: nfs-vol
           labels:
             app: consumer-jms-fascicolo-v3
             gl_log_application: consumer-jms-fascicolo-v3
@@ -225,11 +223,11 @@ objects:
                       key: QUARKUS_DATASOURCE_PASSWORD
                       name: consumer-jms-fascicolo-v3-secrets
                 - name: JAVA_OPTS_APPEND
-                  value: -Dfile.encoding=UTF-8 -Dquarkus.profile=${PROFILE}  -XX:+UnlockExperimentalVMOptions -XX:+UseContainerSupport -Dsun.zip.disableMemoryMapping=true -Dcom.sun.management.jmxremote=true -Dcom.sun.management.jmxremote.port=3000 -Dcom.sun.management.jmxremote.rmi.port=3001 -Djava.rmi.server.hostname=127.0.0.1 -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false
+                  value: -Dfile.encoding=UTF-8 -Dquarkus.profile=${PROFILE} -XX:ReservedCodeCacheSize=80m -Xss256k -Dsun.zip.disableMemoryMapping=true -Dcom.sun.management.jmxremote=true -Dcom.sun.management.jmxremote.port=3000 -Dcom.sun.management.jmxremote.rmi.port=3001 -Djava.rmi.server.hostname=127.0.0.1 -Dcom.sun.management.jmxremote.authenticate=false -Dcom.sun.management.jmxremote.ssl=false
                 - name: JAVA_MAX_MEM_RATIO
-                  value: "90"
+                  value: "80"
                 - name: JAVA_INITIAL_MEM_RATIO
-                  value: "40"
+                  value: "35"
                 - name: TZ
                   value: Europe/Rome
                 - name: QUARKUS_ARTEMIS_USERNAME
@@ -292,37 +290,43 @@ objects:
                     secretKeyRef:
                       name: consumer-jms-fascicolo-v3-secrets
                       key: SA-BKT-RWD_MINIO_SECRETKEY
-              image: registry.ente.regione.emr.it/parer/okd/consumer-jms-fascicolo-v3:${IMGTAG}
+                - name: GC_CONTAINER_OPTIONS
+                  value: -XX:+UseG1GC
+                - name: GC_MAX_METASPACE_SIZE
+                  value: "192"
+              image: ${IMAGE}
               imagePullPolicy: Always
               livenessProbe:
-                failureThreshold: 10
+                failureThreshold: 3
                 httpGet:
                   path: ${ROOT_PATH}/q/health/live
                   port: 8080
                   scheme: HTTP
-                initialDelaySeconds: 180
-                periodSeconds: 10
+                initialDelaySeconds: 90
+                periodSeconds: 90
                 successThreshold: 1
-                timeoutSeconds: 180
+                timeoutSeconds: 15
               name: consumer-jms-fascicolo-v3
               securityContext:
-                runAsUser: 185
-                runAsGroup: 500
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
               ports:
                 - containerPort: 8080
                   protocol: TCP
                 - containerPort: 8443
                   protocol: TCP
               readinessProbe:
-                failureThreshold: 10
+                failureThreshold: 3
                 httpGet:
                   path: ${ROOT_PATH}/q/health/ready
                   port: 8080
                   scheme: HTTP
-                initialDelaySeconds: 1
-                periodSeconds: 10
+                initialDelaySeconds: 40
+                periodSeconds: 20
                 successThreshold: 1
-                timeoutSeconds: 180
+                timeoutSeconds: 10
               resources:
                 limits:
                   cpu: 300m
@@ -338,12 +342,24 @@ objects:
                   readOnly: true
                 - name: nfs-vol
                   mountPath: ${NFS_PATH}
+                - name: tx-objectstore
+                  mountPath: /var/tx-objectstore
           dnsPolicy: ClusterFirst
+          hostAliases:
+            - hostnames:
+                - storage.googleapis.com
+              ip: 199.36.153.8
           imagePullSecrets:
-            - name: gitlab-registry-token
+            - name: gitlab-pub-registry-token
           restartPolicy: Always
           serviceAccountName: ${OCP_SA_NAME}
           schedulerName: default-scheduler
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 185
+            runAsGroup: 500
+            fsGroup: 500
+            fsGroupChangePolicy: OnRootMismatch
           terminationGracePeriodSeconds: 30
           volumes:
             - configMap:
@@ -354,20 +370,19 @@ objects:
               nfs:
                 server: ${NFS_HOST}
                 path: ${NFS_PATH}
-      test: false
-      triggers:
-        - type: ConfigChange
+            - name: tx-objectstore
+              persistentVolumeClaim:
+                claimName: consumer-jms-fascicolo-v3-txstore
 parameters:
-  - description: Nome dal tag dell'immagine da utilizzare (default latest)
-    displayName: Nome immagine
-    name: IMGTAG
-    required: false
-    value: latest
+  - description: Immagine completa da utilizzare (registry/repository:tag)
+    displayName: Immagine
+    name: IMAGE
+    required: true
+    # value: registry.regione.emilia-romagna.it/parer/ocp/consumer-jms-fascicolo-v3:1.0.0
   - description: Nome dell'ambiente o namespace (e.g. snap/test/pre/prod)
     displayName: ambiente
     name: AMBIENTE
-    required: false
-    value: snap
+    required: true
   - description: Nome profilo quarkus
     displayName: Nome profilo quarkus
     name: PROFILE
@@ -443,7 +458,7 @@ parameters:
     displayName: NFS_PATH
     required: true
     name: NFS_PATH
-    pattern: "^\\/[a-zA-Z0-9_\\-\\.\\/]+[a-zA-Z0-9_\\-\\.]$" # Strict Pattern
+    # pattern: "^\\/[a-zA-Z0-9_\\-\\.\\/]+[a-zA-Z0-9_\\-\\.]$" # Strict Pattern
     # Note: The backslashes are escaped for YAML. The actual regex is:
     # "^\/[a-zA-Z0-9_\-\.\/]+[a-zA-Z0-9_\-\.]$"
   - description: OCP_SA_NAME
@@ -458,4 +473,8 @@ parameters:
   - description: Password per nodi JMS Artemis JBoss
     displayName: Password per nodi JMS Artemis JBoss
     name: NODE_PASSWORD
+    required: true
+  - description: StorageClass per l'object store transazioni (block, RWO)
+    displayName: StorageClass object store
+    name: TX_STORAGE_CLASS
     required: true

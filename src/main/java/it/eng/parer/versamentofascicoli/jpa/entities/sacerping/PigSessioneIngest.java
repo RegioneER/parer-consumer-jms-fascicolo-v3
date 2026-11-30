@@ -17,7 +17,6 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 
 import jakarta.persistence.*;
@@ -45,7 +44,6 @@ public class PigSessioneIngest implements Serializable {
     private String dlErr;
     private LocalDateTime dtChiusura;
     private String flSesErrVerif;
-    private String note;
     private BigDecimal idStatoSessioneIngestCor;
     private String tiStato;
     private PigObject pigObject;
@@ -54,7 +52,6 @@ public class PigSessioneIngest implements Serializable {
     private List<PigFascicoloSessione> pigFascicoloSessiones = new ArrayList<>();
 
     // MEV 32983
-    private BigDecimal niFascicoliAttesi;
     private BigDecimal niFascicoliDaVers;
     private BigDecimal niFascicoliVers;
     private BigDecimal niFascicoliVersErr;

@@ -1,18 +1,14 @@
 /*
  * Engineering Ingegneria Informatica S.p.A.
  *
- * Copyright (C) 2023 Regione Emilia-Romagna
- * <p/>
- * This program is free software: you can redistribute it and/or modify it under the terms of
- * the GNU Affero General Public License as published by the Free Software Foundation,
- * either version 3 of the License, or (at your option) any later version.
- * <p/>
- * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
- * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See the GNU Affero General Public License for more details.
- * <p/>
- * You should have received a copy of the GNU Affero General Public License along with this program.
- * If not, see <https://www.gnu.org/licenses/>.
+ * Copyright (C) 2023 Regione Emilia-Romagna <p/> This program is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the License, or (at your option)
+ * any later version. <p/> This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ * PARTICULAR PURPOSE. See the GNU Affero General Public License for more details. <p/> You should
+ * have received a copy of the GNU Affero General Public License along with this program. If not,
+ * see <https://www.gnu.org/licenses/>.
  */
 
 package it.eng.parer.versamentofascicoli.beans.services;
@@ -23,9 +19,10 @@ import it.eng.parer.versamentofascicoli.dto.BackendStorage;
 import it.eng.parer.versamentofascicoli.dto.ObjectStorageBackend;
 import it.eng.parer.versamentofascicoli.dto.VersamentoFascicoloMessage;
 import it.eng.parer.versamentofascicoli.exceptions.ObjectStorageException;
+import it.eng.parer.versamentofascicoli.exceptions.SacerEndpointUnavailableException;
 import it.eng.parer.versamentofascicoli.exceptions.VersamentoServiceException;
 import it.eng.parer.versamentofascicoli.jpa.entities.sacerping.*;
-import it.eng.parer.versamentofascicoli.ws.VersamentoSacerClient;
+import it.eng.parer.versamentofascicoli.ws.VersamentoSacerGateway;
 import it.eng.parer.versamentofascicoli.ws.jaxb.EsitoVersamentoFascicolo;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -42,7 +39,6 @@ import jakarta.ws.rs.core.Response;
 import jakarta.xml.bind.JAXBContext;
 import jakarta.xml.bind.JAXBException;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.eclipse.microprofile.rest.client.inject.RestClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.apache.commons.io.FileUtils;
@@ -59,8 +55,7 @@ public class VersamentoService {
     SacerPingDao sacerPingDao;
 
     @Inject
-    @RestClient
-    VersamentoSacerClient versamentoSacerClient;
+    VersamentoSacerGateway versamentoSacerGateway;
 
     @ConfigProperty(name = "ftp.root-dir")
     String rootDir;
@@ -105,15 +100,8 @@ public class VersamentoService {
             // per evitare problemi di memoria il produttore mette in coda solo gli id degli xml
             // e adesso con questi id gli xml vengono recuperati
             String xmlVersamentoSacer = sacerPingDao.getXmlVersamentoFascicolo(idFascicolo);
-            // String urlVersamento = message.getUrlServVersamento(); FIXME : a che serve nel
-            // versamento unità documentarie?
             String userIdSacer = message.getUserIdSacer();
             String passwordSacer = message.getPasswordSacer();
-
-            // escapa l'xml con delle entities
-            // xmlVersamentoSacer =
-            // StringEscapeUtils.ESCAPE_XML.with(NumericEntityEscaper.between(0x7f,
-            // Integer.MAX_VALUE)).translate(xmlVersamentoSacer);
 
             EsitoVersamentoFascicolo esitoVersamentoFascicolo = null;
 
@@ -122,7 +110,7 @@ public class VersamentoService {
             boolean incrementaVersateTimeout = false;
 
             // chiamata al servizio versamento
-            try (Response xmlResponse = versamentoSacerClient.versaFascicolo(Constants.WS_VERSION,
+            try (Response xmlResponse = versamentoSacerGateway.versaFascicolo(Constants.WS_VERSION,
                     userIdSacer, passwordSacer, xmlVersamentoSacer);
                     Reader inXml = new InputStreamReader((InputStream) xmlResponse.getEntity(),
                             StandardCharsets.ISO_8859_1)) {
@@ -131,15 +119,18 @@ public class VersamentoService {
                         .unmarshal(inXml);
 
             } catch (IOException | JAXBException e) {
-                log.error(logHeader + " Errore non recuperabile: ", e);
                 throw new VersamentoServiceException(e.getMessage());
-            } catch (ProcessingException ee) {
-                // Probabilmente timeout, lo trattiamo come tale.
+            } catch (SacerEndpointUnavailableException ee) {
                 log.warn(
-                        "{} il fascicolo '{}' è andato in timeout durante la richiesta di versamento a Sacer.",
+                        "{} endpoint SACER non raggiungibile per il fascicolo '{}' dopo i retry configurati.",
                         logHeader, idFascicolo);
                 incrementaVersateTimeout = true;
-
+                this.handleTimeout(pigFascicoloObject, pigFascicoloSessione);
+            } catch (ProcessingException ee) {
+                log.warn(
+                        "{} il fascicolo '{}' è andato in timeout durante la richiesta di versamento a Sacer.",
+                        logHeader, idFascicolo, ee);
+                incrementaVersateTimeout = true;
                 this.handleTimeout(pigFascicoloObject, pigFascicoloSessione);
             }
 
@@ -311,14 +302,14 @@ public class VersamentoService {
             sacerPingDao.creaStatoSessione(session, Constants.StatoSessioneIngest.CHIUSO_OK.name(),
                     now);
 
-            // cancello il file versato con l'oggetto
-            this.deleteFileObject(object, logHeader);
-
             // Se esiste un oggetto 'padre', definisce il suo stato
             if (object.getPigObjectPadre() != null) {
                 // MEV#14100 metodo definisciStatoOggettoPadre()
                 definisciStatoOggettoPadre(object.getPigObjectPadre().getIdObject(), logHeader);
             }
+
+            // cancello il file versato con l'oggetto
+            this.deleteFileObject(object, logHeader);
         } else {
             // assegno zero al flag di sessione verificata
             session.setFlSesErrVerif(Constants.DB_FALSE);
@@ -327,7 +318,7 @@ public class VersamentoService {
             // MEV 30209 Esistono UD chiuse in VERSATA_ERR con codice d'errore ERR_666 -> Imposto
             // oggetto e sessione con stato CHIUSO_ERR_RECUPERABILE
             if (niFascicoliTimeout > 0 || niErr666 > 0 || niErr666PU > 0) {
-                // la sessione viene chiusa negativamente ed assume lo stato CHIUSO_ERR_RECUPERABILE
+                // la sessione viene chiusa negativamente e assume lo stato CHIUSO_ERR_RECUPERABILE
                 session.setTiStato(Constants.StatoSessioneIngest.CHIUSO_ERR_RECUPERABILE.name());
                 // assegno codice di errore = PING-CONSCODA-002 e setto dlErr
                 session.setCdErr(Constants.PING_CONSCODA_002);

@@ -29,6 +29,10 @@ quarkus:
     enabled: true
   transaction-manager:
     default-transaction-timeout: "31536000S" # impostato timeout a un anno rispetto il default (60S) per evitare problematiche di resultset chiusi prima del tempo
+    node-name: consumer-jms-fasc-v3          # fisso tra i riavvii, max 28 caratteri
+    enable-recovery: true
+    object-store:
+      directory: /var/tx-objectstore
   datasource:
     db-kind: "oracle"
     jdbc:
@@ -49,11 +53,11 @@ quarkus:
     console:
       json: false
       format: "%d{yyyy-MM-dd HH:mm:ss,SSS} %-5p [%c] (%t) %X{log_uuid} %s%e%n"
+  # custom logger (single line throw)
   index-dependency:
     quarkuslogger:
       group-id: "it.eng.parer"
       artifact-id: "quarkus-custom-log-handlers"
-  # custom logger (single line throw)
 
 microprofile:
   rest:
@@ -61,6 +65,8 @@ microprofile:
       disable:
         default:
           mapper: true
+
+vfb:
   s3:
     max-connections: 100
     connections-timeout-minutes: 1
@@ -73,6 +79,11 @@ parer:
         enabled: true
   fascicolo:
     jms-polling-interval: 5000
+    veramentofascicolosacer:
+      retry:
+        max-attempts: 3
+        delay-millis: 1000
+      readiness-failure-threshold: 3
     env:
       roottoskip: others
       propstoskip: git.remote.origin.url git.build.host git.commit.user.name
@@ -126,6 +137,9 @@ parer:
             admin: ${ADMIN_PASSWORD}
           roles:
             admin: "admin"
+    transaction-manager:
+      object-store:
+        directory: target/ObjectStore
   ftp:
     root-dir: /ftp_root/SACERPING_SNAP
   parer:
@@ -162,6 +176,9 @@ parer:
     datasource:
       jdbc:
         url: none
+    transaction-manager:
+      object-store:
+        directory: target/ObjectStore
 
   ftp:
     root-dir: /ftp_root/SACERPING_SNAP

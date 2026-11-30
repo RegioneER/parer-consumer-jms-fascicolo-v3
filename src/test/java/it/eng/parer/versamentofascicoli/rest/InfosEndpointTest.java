@@ -16,14 +16,13 @@ package it.eng.parer.versamentofascicoli.rest;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import io.quarkus.test.security.TestSecurity;
-// import it.eng.parer.Profiles;
 import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.*;
 
 @QuarkusTest
-// @TestProfile(Profiles.EndToEnd.class)
+@TestProfile(RequiredConfigurationTestProfile.class)
 class InfosEndpointTest {
 
     public static final String URL_GET_INFOS = "/admin/infos";

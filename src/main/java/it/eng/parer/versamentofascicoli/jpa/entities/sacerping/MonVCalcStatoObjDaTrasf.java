@@ -33,6 +33,7 @@ public class MonVCalcStatoObjDaTrasf implements Serializable {
     private BigDecimal idOggettoPadre;
 
     public MonVCalcStatoObjDaTrasf() {
+        // per JPA
     }
 
     @Column(name = "TI_STATO_OBJECT_PADRE")

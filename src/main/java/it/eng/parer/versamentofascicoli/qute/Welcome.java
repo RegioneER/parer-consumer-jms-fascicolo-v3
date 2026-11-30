@@ -29,11 +29,14 @@ import org.eclipse.microprofile.openapi.annotations.Operation;
 @Path("welcome")
 public class Welcome {
 
-    @Inject
     Template welcome;
+    ApplicationInfo appinfo;
 
     @Inject
-    ApplicationInfo appinfo;
+    public Welcome(Template welcome, ApplicationInfo appinfo) {
+        this.welcome = welcome;
+        this.appinfo = appinfo;
+    }
 
     @Operation(hidden = true)
     @GET

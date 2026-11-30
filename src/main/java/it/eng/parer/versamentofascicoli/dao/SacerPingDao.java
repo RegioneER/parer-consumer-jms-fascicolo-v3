@@ -1,18 +1,14 @@
 /*
  * Engineering Ingegneria Informatica S.p.A.
  *
- * Copyright (C) 2023 Regione Emilia-Romagna
- * <p/>
- * This program is free software: you can redistribute it and/or modify it under the terms of
- * the GNU Affero General Public License as published by the Free Software Foundation,
- * either version 3 of the License, or (at your option) any later version.
- * <p/>
- * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
- * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
- * See the GNU Affero General Public License for more details.
- * <p/>
- * You should have received a copy of the GNU Affero General Public License along with this program.
- * If not, see <https://www.gnu.org/licenses/>.
+ * Copyright (C) 2023 Regione Emilia-Romagna <p/> This program is free software: you can
+ * redistribute it and/or modify it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the License, or (at your option)
+ * any later version. <p/> This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ * PARTICULAR PURPOSE. See the GNU Affero General Public License for more details. <p/> You should
+ * have received a copy of the GNU Affero General Public License along with this program. If not,
+ * see <https://www.gnu.org/licenses/>.
  */
 
 package it.eng.parer.versamentofascicoli.dao;
@@ -34,7 +30,6 @@ import java.io.Serial;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.LocalDateTime;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,12 +51,16 @@ public class SacerPingDao {
 
     private static final Logger log = LoggerFactory.getLogger(SacerPingDao.class);
 
-    @Inject
     @PersistenceUnit
     EntityManager entityManagerSacerPing;
 
-    @Inject
     AwsClient s3Clients;
+
+    @Inject
+    public SacerPingDao(EntityManager entityManagerSacerPing, AwsClient s3Clients) {
+        this.entityManagerSacerPing = entityManagerSacerPing;
+        this.s3Clients = s3Clients;
+    }
 
     public PigFascicoloObject findLockPigFascicoloObjectById(Long fascicoloId) {
         final LockModeType lockType = LockModeType.PESSIMISTIC_WRITE;
@@ -173,7 +172,6 @@ public class SacerPingDao {
         entityManagerSacerPing.persist(pigStatoSessione);
         pigSessioneIngest.setIdStatoSessioneIngestCor(
                 new BigDecimal(pigStatoSessione.getIdStatoSessioneIngest()));
-        // entityManagerSacerPing.flush();
     }
 
     /**
